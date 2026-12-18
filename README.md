@@ -55,7 +55,9 @@ Sliding window, 100 requests per rolling 60 s per client, implemented as one ato
 **Retry and DLQ**  
 A failed send goes to `notifications.retry` (exponential backoff), is re-queued on its
 channel lane, and after 3 attempts lands on `notifications.dlq` with the log row
-marked FAILED.
+marked FAILED. Dead letters are stored in Postgres; `GET /api/v1/dlq` lists them and
+`POST /api/v1/dlq/{notificationId}/replay` re-queues one as a fresh first attempt.
+These endpoints have no authentication yet, so keep them internal.
 
 ## Stack
 
@@ -84,7 +86,7 @@ The response is `202` with a `notificationId`; within a few seconds the row in
 ## Known limitations
 
 - **Email is real** (SMTP; Mailpit in the compose file, set `NOTIFICATION_SENDER_EMAIL_HOST/PORT/FROM` for another relay). It is plain SMTP without auth/TLS, so a hosted provider needs that added. **SMS and push are still simulated** (no provider); `NOTIFICATION_SENDER_FAILURE_RATE` injects failures to exercise retry, DLQ and the breakers.
-- Retry backoff is exponential but runs on a single consumer thread (it blocks the retry topic while sleeping). The DLQ is only logged loudly; there is no replay tool.
+- Retry backoff is exponential but runs on a single consumer thread (it blocks the retry topic while sleeping). Dead-letter endpoints are unauthenticated.
 - Delivery is at-least-once. A redelivered message that was already SENT is skipped, but a crash between the provider call and the status update can still produce one duplicate send.
 - Rate limiting is a sliding window (Redis sorted set + Lua), counted per client on arrival, so duplicates and rejected messages count too.
 - No tracing or metrics endpoint is wired (only `health` and `info`).

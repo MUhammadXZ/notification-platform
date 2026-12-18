@@ -56,4 +56,10 @@ public record NotificationMessage(
         return new NotificationMessage(notificationId, clientId, channel, priority, recipient, subject, body,
                 idempotencyKey, createdAt, attemptNumber + 1);
     }
+
+    // Used when an operator replays a dead letter: a clean first attempt.
+    public NotificationMessage firstAttempt() {
+        return new NotificationMessage(notificationId, clientId, channel, priority, recipient, subject, body,
+                idempotencyKey, createdAt, INITIAL_ATTEMPT_NUMBER);
+    }
 }

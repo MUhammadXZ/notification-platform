@@ -18,9 +18,11 @@ public class ChannelListeners {
     private final KafkaTemplate<String, String> kafka;
     private final ObjectMapper objectMapper;
     private final long retryBackoffMs;
+    private final DeadLetterService deadLetterService;
 
-    public ChannelListeners(DeliveryService delivery, KafkaTemplate<String, String> kafka, ObjectMapper objectMapper,
+    public ChannelListeners(DeadLetterService deadLetterService, DeliveryService delivery, KafkaTemplate<String, String> kafka, ObjectMapper objectMapper,
             @org.springframework.beans.factory.annotation.Value("${notification.retry.backoff-ms:2000}") long retryBackoffMs) {
+        this.deadLetterService = deadLetterService;
         this.delivery = delivery;
         this.kafka = kafka;
         this.objectMapper = objectMapper;
@@ -56,9 +58,7 @@ public class ChannelListeners {
         kafka.send(topic, message.notificationId(), payload);
     }
 
-    /** Dead letters are surfaced loudly; replay is a manual decision. */
+    /** Dead letters are persisted for inspection and manual replay via /api/v1/dlq. */
     @KafkaListener(topics = KafkaTopicConfig.TOPIC_NOTIFICATIONS_DLQ, groupId = "notification-dlq-monitor")
-    public void deadLetter(String payload) {
-        org.slf4j.LoggerFactory.getLogger(ChannelListeners.class).error("DEAD LETTER: {}", payload);
-    }
+    public void deadLetter(String payload) { deadLetterService.record(payload); }
 }
