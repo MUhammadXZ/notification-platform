@@ -16,6 +16,10 @@ public class KafkaTopicConfig {
     public static final String TOPIC_NOTIFICATIONS_EMAIL = "notifications.email";
     public static final String TOPIC_NOTIFICATIONS_SMS = "notifications.sms";
     public static final String TOPIC_NOTIFICATIONS_PUSH = "notifications.push";
+    public static final String HIGH_SUFFIX = ".high";
+    public static final String TOPIC_NOTIFICATIONS_EMAIL_HIGH = TOPIC_NOTIFICATIONS_EMAIL + HIGH_SUFFIX;
+    public static final String TOPIC_NOTIFICATIONS_SMS_HIGH = TOPIC_NOTIFICATIONS_SMS + HIGH_SUFFIX;
+    public static final String TOPIC_NOTIFICATIONS_PUSH_HIGH = TOPIC_NOTIFICATIONS_PUSH + HIGH_SUFFIX;
     public static final String TOPIC_NOTIFICATIONS_RETRY = "notifications.retry";
     public static final String TOPIC_NOTIFICATIONS_DLQ = "notifications.dlq";
 
@@ -74,5 +78,20 @@ public class KafkaTopicConfig {
                 .partitions(1)
                 .replicas(1)
                 .build();
+    }
+
+    @Bean
+    public NewTopic notificationsEmailHighTopic() {
+        return TopicBuilder.name(TOPIC_NOTIFICATIONS_EMAIL_HIGH).partitions(2).replicas(1).build();
+    }
+
+    @Bean
+    public NewTopic notificationsSmsHighTopic() {
+        return TopicBuilder.name(TOPIC_NOTIFICATIONS_SMS_HIGH).partitions(2).replicas(1).build();
+    }
+
+    @Bean
+    public NewTopic notificationsPushHighTopic() {
+        return TopicBuilder.name(TOPIC_NOTIFICATIONS_PUSH_HIGH).partitions(2).replicas(1).build();
     }
 }

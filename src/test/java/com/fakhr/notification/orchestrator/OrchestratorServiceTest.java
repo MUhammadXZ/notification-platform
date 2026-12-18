@@ -57,7 +57,7 @@ class OrchestratorServiceTest {
     @SuppressWarnings("unchecked")
     void routesEachChannelToItsTopicWithPriorityHeader() throws Exception {
         String[][] cases = {
-                {"EMAIL", "notifications.email"}, {"SMS", "notifications.sms"}, {"PUSH", "notifications.push"}};
+                {"EMAIL", "notifications.email.high"}, {"SMS", "notifications.sms.high"}, {"PUSH", "notifications.push.high"}};
         for (String[] c : cases) {
             KafkaTemplate<String, String> k = mock(KafkaTemplate.class);
             when(k.send(any(ProducerRecord.class)))
@@ -72,6 +72,15 @@ class OrchestratorServiceTest {
             assertEquals("HIGH", new String(cap.getValue().headers().lastHeader("priority").value(),
                     StandardCharsets.UTF_8));
         }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void normalPriorityUsesTheNormalLane() throws Exception {
+        service.processIncomingNotification(payload(NotificationChannel.EMAIL, NotificationPriority.NORMAL));
+        ArgumentCaptor<ProducerRecord<String, String>> cap = ArgumentCaptor.forClass(ProducerRecord.class);
+        verify(kafka).send(cap.capture());
+        assertEquals("notifications.email", cap.getValue().topic());
     }
 
     @Test
@@ -99,6 +108,8 @@ class OrchestratorServiceTest {
         ArgumentCaptor<NotificationLog> cap = ArgumentCaptor.forClass(NotificationLog.class);
         verify(logs).save(cap.capture());
         assertEquals(DeliveryOutcome.RATE_LIMITED, cap.getValue().getOutcome());
+        // the idempotency key is released so the client can retry later
+        verify(dedup).release("k1", "c1");
     }
 
     @Test

@@ -27,4 +27,9 @@ public class RedisDeduplicationService {
 
         return !Boolean.TRUE.equals(wasCreated);
     }
+
+    // Frees the key so a client may retry a message that was never routed (e.g. rate limited).
+    public void release(String idempotencyKey, String clientId) {
+        stringRedisTemplate.delete(DEDUP_KEY_FORMAT.formatted(clientId, idempotencyKey));
+    }
 }

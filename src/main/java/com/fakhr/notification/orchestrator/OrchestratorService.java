@@ -6,6 +6,7 @@ import com.fakhr.notification.domain.DeliveryOutcome;
 import com.fakhr.notification.domain.NotificationChannel;
 import com.fakhr.notification.domain.NotificationLog;
 import com.fakhr.notification.domain.NotificationMessage;
+import com.fakhr.notification.domain.NotificationPriority;
 import com.fakhr.notification.domain.NotificationStatus;
 import com.fakhr.notification.repository.NotificationLogRepository;
 import org.apache.kafka.clients.producer.ProducerRecord;
@@ -59,6 +60,8 @@ public class OrchestratorService {
 
         if (redisRateLimiter.isRateLimited(message.clientId())) {
             LOGGER.warn("Rate limit exceeded for notificationId={} clientId={}", message.notificationId(), message.clientId());
+            // Not routed, so the idempotency key must not stay "used": a later retry has to be accepted.
+            redisDeduplicationService.release(message.idempotencyKey(), message.clientId());
             updateNotificationLog(message, NotificationStatus.FAILED, DeliveryOutcome.RATE_LIMITED, "Client request rate exceeded");
             return;
         }
@@ -77,7 +80,7 @@ public class OrchestratorService {
     }
 
     private void routeToChannelTopic(NotificationMessage message) {
-        String targetTopic = resolveChannelTopic(message.channel());
+        String targetTopic = resolveChannelTopic(message.channel(), message.priority());
         String serializedMessage = serializeMessage(message);
 
         ProducerRecord<String, String> record =
@@ -100,11 +103,12 @@ public class OrchestratorService {
         });
     }
 
-    private String resolveChannelTopic(NotificationChannel channel) {
+    public static String resolveChannelTopic(NotificationChannel channel, NotificationPriority priority) {
+        boolean high = priority == NotificationPriority.HIGH;
         return switch (channel) {
-            case EMAIL -> KafkaTopicConfig.TOPIC_NOTIFICATIONS_EMAIL;
-            case SMS -> KafkaTopicConfig.TOPIC_NOTIFICATIONS_SMS;
-            case PUSH -> KafkaTopicConfig.TOPIC_NOTIFICATIONS_PUSH;
+            case EMAIL -> high ? KafkaTopicConfig.TOPIC_NOTIFICATIONS_EMAIL_HIGH : KafkaTopicConfig.TOPIC_NOTIFICATIONS_EMAIL;
+            case SMS -> high ? KafkaTopicConfig.TOPIC_NOTIFICATIONS_SMS_HIGH : KafkaTopicConfig.TOPIC_NOTIFICATIONS_SMS;
+            case PUSH -> high ? KafkaTopicConfig.TOPIC_NOTIFICATIONS_PUSH_HIGH : KafkaTopicConfig.TOPIC_NOTIFICATIONS_PUSH;
         };
     }
 

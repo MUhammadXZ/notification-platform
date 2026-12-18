@@ -50,4 +50,10 @@ public record NotificationMessage(
                                 INITIAL_ATTEMPT_NUMBER
         );
     }
+
+    // Same notification, next delivery attempt (used by the retry path).
+    public NotificationMessage nextAttempt() {
+        return new NotificationMessage(notificationId, clientId, channel, priority, recipient, subject, body,
+                idempotencyKey, createdAt, attemptNumber + 1);
+    }
 }
