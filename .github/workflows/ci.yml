@@ -39,10 +39,18 @@ jobs:
           set -a; . ./.env; set +a
           mvn -B -ntp -DskipTests package
           nohup java -jar target/*.jar > app.log 2>&1 &
+          echo $! > app.pid
           for i in $(seq 1 60); do curl -fs localhost:8080/actuator/health | grep -q UP && exit 0; sleep 2; done
           tail -50 app.log; exit 1
       - name: Smoke test
         run: set -a; . ./.env; set +a; ./e2e/smoke.sh
+      - name: Failure path (retry then DLQ)
+        run: |
+          kill "$(cat app.pid)"; sleep 5
+          set -a; . ./.env; set +a
+          NOTIFICATION_SENDER_FAILURE_RATE=1.0 NOTIFICATION_RETRY_BACKOFF_MS=500 nohup java -jar target/*.jar > app2.log 2>&1 &
+          for i in $(seq 1 60); do curl -fs localhost:8080/actuator/health | grep -q UP && break; sleep 2; done
+          ./e2e/smoke-failure.sh
       - name: Logs on failure
         if: failure()
-        run: tail -100 app.log; docker compose logs --tail=50
+        run: tail -100 app.log; tail -60 app2.log || true; docker compose logs --tail=50

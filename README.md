@@ -50,10 +50,14 @@ Resilience4j trips at 15% error rate over a 10-call sliding window.
 Half-open state probes with 3 trial calls before closing.
 Prevents thundering herd on provider recovery.
 
-**Priority**  
-Each routed message carries a `priority` header (HIGH / NORMAL / LOW). Dedicated
-priority lanes (separate topics or partitions with their own consumers) are not
-implemented yet, so a priority does not currently jump the queue.
+**Priority lanes**  
+HIGH messages go to dedicated `notifications.<channel>.high` topics with their own
+consumer threads, so an OTP does not wait behind a backlog of normal traffic.
+
+**Retry and DLQ**  
+A failed send goes to `notifications.retry` (fixed backoff), is re-queued on its
+channel lane, and after 3 attempts lands on `notifications.dlq` with the log row
+marked FAILED.
 
 ## Stack
 
@@ -77,13 +81,12 @@ The response is `202` with a `notificationId`; within a few seconds the row in
 ## Testing
 
 - `mvn test`: unit tests for dedup, rate limiting, routing, the outbox write and the circuit-breaker policy (15% / 10 calls / 3 half-open trials).
-- CI also boots the real stack (Postgres, Redis, Kafka) and runs `e2e/smoke.sh`: POST → outbox → Kafka → routing → channel consumer, plus duplicate rejection.
+- CI also boots the real stack (Postgres, Redis, Kafka) and runs `e2e/smoke.sh` (POST → outbox → Kafka → HIGH lane → consumer, duplicate rejection, validation) and `e2e/smoke-failure.sh` (every send fails → 3 attempts → FAILED + message on the DLQ).
 
 ## Known limitations
 
-- Channel senders are **simulated** (they log instead of calling an email/SMS/push provider); the circuit breakers wrap that call, so the failure path is covered by unit tests, not real provider outages.
-- No priority lanes yet (see above).
-- The dedup key is written before routing and rate limiting, so a message that was rate-limited is also treated as a duplicate if the client retries it with the same idempotency key.
-- The outbox publisher polls every 5 s and is at-least-once; consumers are not idempotent beyond the Redis dedup.
-- `notifications.retry` and `notifications.dlq` topics exist but nothing consumes them yet.
+- Channel senders are **simulated** (`SimulatedChannelSender` logs instead of calling a provider). Failures can be injected with `NOTIFICATION_SENDER_FAILURE_RATE` to exercise retry, DLQ and the breakers; plug a real provider in by implementing `ChannelSender`.
+- Retry backoff is a fixed delay on a single consumer thread, not exponential, and nothing consumes the DLQ yet.
+- Delivery is at-least-once: the outbox publisher polls every 5 s and the channel consumers are not idempotent, so a redelivered message can be sent twice.
+- Rate limiting is a fixed window (a client can burst up to 2x the limit across a window boundary).
 - No tracing or metrics endpoint is wired (only `health` and `info`).
