@@ -1,7 +1,11 @@
 package com.fakhr.notification.orchestrator;
 
 import org.apache.kafka.clients.admin.NewTopic;
+import java.util.Map;
+import org.apache.kafka.clients.admin.AdminClientConfig;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
+import org.springframework.kafka.core.KafkaAdmin;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.kafka.config.TopicBuilder;
 
@@ -14,6 +18,15 @@ public class KafkaTopicConfig {
     public static final String TOPIC_NOTIFICATIONS_PUSH = "notifications.push";
     public static final String TOPIC_NOTIFICATIONS_RETRY = "notifications.retry";
     public static final String TOPIC_NOTIFICATIONS_DLQ = "notifications.dlq";
+
+    // Declared explicitly: without a KafkaAdmin bean the NewTopic beans below are silently ignored
+    // and, with broker auto-creation disabled, no topic ever exists.
+    @Bean
+    public KafkaAdmin kafkaAdmin(@Value("${spring.kafka.bootstrap-servers}") String bootstrapServers) {
+        KafkaAdmin admin = new KafkaAdmin(Map.of(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers));
+        admin.setFatalIfBrokerNotAvailable(true);
+        return admin;
+    }
 
     @Bean
     public NewTopic notificationsIncomingTopic() {
