@@ -40,11 +40,6 @@ Crash mid-flight — nothing lost, retries on restart.
 Redis `SET NX` with 24h TTL. One atomic operation.
 No GET-then-SET race condition under concurrent load.
 
-**Rate limiting**  
-Redis `INCR + EXPIRE` — 100 req/min per client.
-Known tradeoff: boundary burst at window edge allows 200 req in 2 seconds.
-Token bucket eliminates this — left visible as a deliberate tradeoff.
-
 **Circuit breakers**  
 Resilience4j trips at 15% error rate over a 10-call sliding window.
 Half-open state probes with 3 trial calls before closing.
@@ -54,8 +49,11 @@ Prevents thundering herd on provider recovery.
 HIGH messages go to dedicated `notifications.<channel>.high` topics with their own
 consumer threads, so an OTP does not wait behind a backlog of normal traffic.
 
+**Rate limiting**  
+Sliding window, 100 requests per rolling 60 s per client, implemented as one atomic Lua script on a Redis sorted set.
+
 **Retry and DLQ**  
-A failed send goes to `notifications.retry` (fixed backoff), is re-queued on its
+A failed send goes to `notifications.retry` (exponential backoff), is re-queued on its
 channel lane, and after 3 attempts lands on `notifications.dlq` with the log row
 marked FAILED.
 
@@ -85,8 +83,8 @@ The response is `202` with a `notificationId`; within a few seconds the row in
 
 ## Known limitations
 
-- Channel senders are **simulated** (`SimulatedChannelSender` logs instead of calling a provider). Failures can be injected with `NOTIFICATION_SENDER_FAILURE_RATE` to exercise retry, DLQ and the breakers; plug a real provider in by implementing `ChannelSender`.
-- Retry backoff is a fixed delay on a single consumer thread, not exponential, and nothing consumes the DLQ yet.
-- Delivery is at-least-once: the outbox publisher polls every 5 s and the channel consumers are not idempotent, so a redelivered message can be sent twice.
-- Rate limiting is a fixed window (a client can burst up to 2x the limit across a window boundary).
+- **Email is real** (SMTP; Mailpit in the compose file, set `NOTIFICATION_SENDER_EMAIL_HOST/PORT/FROM` for another relay). It is plain SMTP without auth/TLS, so a hosted provider needs that added. **SMS and push are still simulated** (no provider); `NOTIFICATION_SENDER_FAILURE_RATE` injects failures to exercise retry, DLQ and the breakers.
+- Retry backoff is exponential but runs on a single consumer thread (it blocks the retry topic while sleeping). The DLQ is only logged loudly; there is no replay tool.
+- Delivery is at-least-once. A redelivered message that was already SENT is skipped, but a crash between the provider call and the status update can still produce one duplicate send.
+- Rate limiting is a sliding window (Redis sorted set + Lua), counted per client on arrival, so duplicates and rejected messages count too.
 - No tracing or metrics endpoint is wired (only `health` and `info`).

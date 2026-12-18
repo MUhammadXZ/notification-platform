@@ -40,3 +40,16 @@ echo "duplicate rejected: DEDUPLICATED"
 code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/v1/notifications" -H 'Content-Type: application/json' -H 'X-Client-ID: smoke' -d '{}')
 [ "$code" = "400" ] || { echo "expected 400, got $code"; exit 1; }
 echo "validation ok"
+
+# rate limit (real Redis + Lua script): 105 requests from one client inside a minute -> exactly 5 limited
+RL="rl-$(date +%s)"
+for n in $(seq 1 105); do
+  curl -fsS -o /dev/null -X POST "$BASE/api/v1/notifications" -H 'Content-Type: application/json' -H "X-Client-ID: $RL" \
+    -d '{"channel":"PUSH","priority":"NORMAL","recipient":"t","body":"x","clientId":"'$RL'","idempotencyKey":"'$RL'-'$n'"}'
+done
+for i in $(seq 1 40); do
+  lim=$(psql_q "select count(*) from notification_logs where client_id='$RL' and outcome='RATE_LIMITED'")
+  [ "$lim" -ge 5 ] && break; sleep 2
+done
+[ "$lim" = "5" ] || { echo "expected 5 rate-limited, got $lim"; exit 1; }
+echo "rate limiting ok: 100 allowed, 5 limited"
