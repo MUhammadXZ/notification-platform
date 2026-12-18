@@ -20,14 +20,13 @@ public class RedisRateLimiter {
 
     public boolean isRateLimited(String clientId) {
         String rateKey = RATE_KEY_FORMAT.formatted(clientId);
+        // Create the window key with its TTL first (atomic SET NX EX), then increment.
+        // A crash between the two calls can no longer leave a counter without an expiry.
+        stringRedisTemplate.opsForValue().setIfAbsent(rateKey, "0", RATE_WINDOW_TTL);
         Long requestCount = stringRedisTemplate.opsForValue().increment(rateKey);
 
         if (requestCount == null) {
             return false;
-        }
-
-        if (requestCount == 1L) {
-            stringRedisTemplate.expire(rateKey, RATE_WINDOW_TTL);
         }
 
         return requestCount > MAX_REQUESTS_PER_MINUTE;

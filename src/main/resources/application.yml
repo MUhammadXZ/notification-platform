@@ -25,9 +25,7 @@ spring:
       acks: all
 
 management:
-  tracing:
-    sampling:
-      probability: 1.0
-  zipkin:
-    tracing:
-      endpoint: ${ZIPKIN_BASE_URL}/api/v2/spans
+  endpoints:
+    web:
+      exposure:
+        include: health,info
