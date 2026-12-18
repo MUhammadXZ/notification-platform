@@ -45,13 +45,20 @@ public class ChannelListeners {
     @KafkaListener(topics = KafkaTopicConfig.TOPIC_NOTIFICATIONS_PUSH)
     public void push(String payload) { delivery.deliver(payload); }
 
-    /** Waits a fixed backoff, then puts the message back on its channel lane. */
+    /** Waits an exponential backoff, then puts the message back on its channel lane. */
     @KafkaListener(topics = KafkaTopicConfig.TOPIC_NOTIFICATIONS_RETRY)
     public void retry(String payload) throws Exception {
         NotificationMessage message = objectMapper.readValue(payload, NotificationMessage.class);
-        Thread.sleep(retryBackoffMs);
+        // exponential backoff: base, 2x base, 4x base ... (attempt 2 is the first retry)
+        Thread.sleep(retryBackoffMs * (1L << Math.max(0, message.attemptNumber() - 2)));
         String topic = com.fakhr.notification.orchestrator.OrchestratorService
                 .resolveChannelTopic(message.channel(), message.priority());
         kafka.send(topic, message.notificationId(), payload);
+    }
+
+    /** Dead letters are surfaced loudly; replay is a manual decision. */
+    @KafkaListener(topics = KafkaTopicConfig.TOPIC_NOTIFICATIONS_DLQ, groupId = "notification-dlq-monitor")
+    public void deadLetter(String payload) {
+        org.slf4j.LoggerFactory.getLogger(ChannelListeners.class).error("DEAD LETTER: {}", payload);
     }
 }

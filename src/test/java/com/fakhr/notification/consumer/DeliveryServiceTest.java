@@ -37,12 +37,13 @@ class DeliveryServiceTest {
     @BeforeEach
     void setUp() {
         sender = mock(ChannelSender.class);
+        when(sender.channel()).thenReturn(NotificationChannel.EMAIL);
         logs = mock(NotificationLogRepository.class);
         kafka = mock(KafkaTemplate.class);
         when(logs.findTopByNotificationIdOrderByCreatedAtDesc(any())).thenReturn(Optional.empty());
         Resilience4jConfig cfg = new Resilience4jConfig();
         var registry = cfg.circuitBreakerRegistry(cfg.sharedCircuitBreakerConfig());
-        service = new DeliveryService(mapper, sender, cfg.emailCircuitBreaker(registry),
+        service = new DeliveryService(mapper, java.util.List.of(sender), cfg.emailCircuitBreaker(registry),
                 cfg.smsCircuitBreaker(registry), cfg.pushCircuitBreaker(registry), logs, kafka);
     }
 
@@ -67,6 +68,18 @@ class DeliveryServiceTest {
         assertEquals(NotificationStatus.SENT, savedLog().getStatus());
         assertEquals(DeliveryOutcome.SUCCESS, savedLog().getOutcome());
         verify(kafka, never()).send(any(String.class), any(String.class), any(String.class));
+    }
+
+    @Test
+    void redeliveredMessageAlreadySentIsNotSentAgain() throws Exception {
+        NotificationMessage m = msg(1);
+        when(logs.findTopByNotificationIdOrderByCreatedAtDesc(m.notificationId())).thenReturn(Optional.of(
+                NotificationLog.builder().notificationId(m.notificationId()).status(NotificationStatus.SENT).build()));
+
+        service.deliver(mapper.writeValueAsString(m));
+
+        verify(sender, never()).send(any());
+        verify(logs, never()).save(any());
     }
 
     @Test

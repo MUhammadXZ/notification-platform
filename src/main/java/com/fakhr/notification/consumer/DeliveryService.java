@@ -1,6 +1,7 @@
 package com.fakhr.notification.consumer;
 
 import com.fakhr.notification.domain.DeliveryOutcome;
+import com.fakhr.notification.domain.NotificationChannel;
 import com.fakhr.notification.domain.NotificationLog;
 import com.fakhr.notification.domain.NotificationMessage;
 import com.fakhr.notification.domain.NotificationStatus;
@@ -27,7 +28,7 @@ public class DeliveryService {
     private static final Logger LOGGER = LoggerFactory.getLogger(DeliveryService.class);
 
     private final ObjectMapper objectMapper;
-    private final ChannelSender sender;
+    private final java.util.Map<NotificationChannel, ChannelSender> senders = new java.util.EnumMap<>(NotificationChannel.class);
     private final CircuitBreaker emailBreaker;
     private final CircuitBreaker smsBreaker;
     private final CircuitBreaker pushBreaker;
@@ -36,7 +37,7 @@ public class DeliveryService {
 
     public DeliveryService(
             ObjectMapper objectMapper,
-            ChannelSender sender,
+            java.util.List<ChannelSender> channelSenders,
             @Qualifier("emailCircuitBreaker") CircuitBreaker emailBreaker,
             @Qualifier("smsCircuitBreaker") CircuitBreaker smsBreaker,
             @Qualifier("pushCircuitBreaker") CircuitBreaker pushBreaker,
@@ -44,7 +45,7 @@ public class DeliveryService {
             KafkaTemplate<String, String> kafka
     ) {
         this.objectMapper = objectMapper;
-        this.sender = sender;
+        channelSenders.forEach(sender -> this.senders.put(sender.channel(), sender));
         this.emailBreaker = emailBreaker;
         this.smsBreaker = smsBreaker;
         this.pushBreaker = pushBreaker;
@@ -57,13 +58,20 @@ public class DeliveryService {
         if (message == null) {
             return;
         }
+        // Kafka is at-least-once: a redelivered message that was already sent must not be sent again.
+        boolean alreadySent = logs.findTopByNotificationIdOrderByCreatedAtDesc(message.notificationId())
+                .map(entry -> entry.getStatus() == NotificationStatus.SENT).orElse(false);
+        if (alreadySent) {
+            LOGGER.info("Skipping notificationId={}: already SENT", message.notificationId());
+            return;
+        }
         CircuitBreaker breaker = switch (message.channel()) {
             case EMAIL -> emailBreaker;
             case SMS -> smsBreaker;
             case PUSH -> pushBreaker;
         };
         try {
-            breaker.executeRunnable(() -> sender.send(message));
+            breaker.executeRunnable(() -> senders.get(message.channel()).send(message));
             update(message, NotificationStatus.SENT, DeliveryOutcome.SUCCESS, null);
         } catch (Exception exception) {
             LOGGER.warn("Delivery failed for notificationId={} attempt={}: {}",

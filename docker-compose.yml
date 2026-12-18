@@ -78,6 +78,18 @@ services:
       retries: 12
       start_period: 60s
 
+  mailpit:
+    image: axllent/mailpit:v1.21
+    container_name: notification-mailpit
+    ports:
+      - "1025:1025"   # SMTP
+      - "8025:8025"   # web UI + API
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
 volumes:
   postgres_data:
   redis_data:
